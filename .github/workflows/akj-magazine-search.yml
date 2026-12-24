@@ -1,0 +1,80 @@
+# Put this file at:    .github/workflows/akj-magazine-search.yml
+# Put the script at:   tools/akj_magazine_search.py
+# Start it from the repo's Actions tab: AKJ magazine search > Run workflow
+name: AKJ magazine search
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test = 3 issues, full = everything, search-only = new names, no akj.org"
+        type: choice
+        options: [test, full, search-only]
+        default: test
+
+permissions:
+  contents: read
+  actions: write        # lets a full run start its own next part
+
+concurrency:            # never two runs at once, so akj.org only ever sees one visitor
+  group: akj-magazine-search
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    env:
+      PYTHONUNBUFFERED: "1"
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q tesseract-ocr
+          pip install -q requests pymupdf
+
+      - name: Bring back pages already read
+        uses: actions/cache/restore@v6
+        with:
+          path: akj_magazines
+          key: akj-magazines-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: akj-magazines-
+
+      - name: Search
+        id: search
+        timeout-minutes: 340
+        run: |
+          case "$MODE" in
+            test)        python tools/akj_magazine_search.py --github --test ;;
+            search-only) python tools/akj_magazine_search.py --search-only ;;
+            *)           python tools/akj_magazine_search.py --github ;;
+          esac
+
+      - name: Save progress
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: akj_magazines
+          key: akj-magazines-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Attach results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: akj-magazine-results
+          path: |
+            akj_magazines/results.html
+            akj_magazines/results.csv
+
+      - name: Start the next part
+        if: steps.search.outputs.more == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run "$GITHUB_WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f mode=full
