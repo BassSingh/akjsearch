@@ -170,7 +170,9 @@ class Site:
         self.base, self.pause, self.last, self.failures = base.rstrip("/"), pause, None, 0
         self.host = urlsplit(self.base).netloc.lower()
         self.s = requests.Session()
-        self.s.headers["User-Agent"] = "AKJMagazineSearch/1.0 (personal research; one slow request at a time)"
+        self.s.headers.clear()
+        self.s.headers.update({"User-Agent": "Mozilla/5.0 (GurmatKhajana archive search)",
+                               "Accept-Encoding": "identity", "Connection": "close"})
         self.robots = RobotFileParser()
         r = self.get(self.base + "/robots.txt", check=False)
         self.robots.parse(r.text.splitlines() if r is not None else [])
